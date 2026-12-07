@@ -8,6 +8,7 @@ import {
 } from "@/lib/stats-query-keys";
 import { keepPreviousByIdentity } from "@/lib/query-placeholder";
 import { QUERY_CONFIG } from "@/lib/query-config";
+import { ApiError } from "@/lib/api-error";
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -132,11 +133,11 @@ export function useDeviceTrafficTrend({
       range,
       tzOffsetMinutes,
     ),
-    queryFn: () => {
+    queryFn: async () => {
       if (!sourceIP || !activeBackendId || !hasRange || !range?.start || !range?.end) {
         throw new Error("Missing params");
       }
-      return api.getDeviceTrafficTrend(
+      const series = await api.getDeviceTrafficTrend(
         sourceIP,
         activeBackendId,
         minutes,
@@ -144,17 +145,32 @@ export function useDeviceTrafficTrend({
         { start: range.start, end: range.end },
         tzOffsetMinutes,
       );
+      return {
+        ...series,
+        // The endpoint includes the end minute. Preserve its exclusive end
+        // with cached points so speed mode recognizes the last complete hour.
+        rangeEnd: new Date(Math.floor(new Date(range.end).getTime() / 60_000) * 60_000 + 60_000).toISOString(),
+      };
     },
     enabled: !!activeBackendId && !!sourceIP && hasRange && enabled,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      keepPreviousByIdentity(previousData, previousQuery, {
+        sourceIP: sourceIP ?? "",
+        backendId: activeBackendId ?? null,
+      }),
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError && error.status === 422) && failureCount < 2,
     staleTime: QUERY_CONFIG.STALE_TIME.REALTIME,
     refetchInterval,
   });
 
   return {
     ...query,
-    granularity,
-    bucketMinutes,
-    rangeEnd: range?.end,
+    data: query.data?.points,
+    granularity: query.data
+      ? (query.data.bucketMinutes >= 1440 ? "day" as const : "minute" as const)
+      : granularity,
+    bucketMinutes: query.data?.bucketMinutes ?? bucketMinutes,
+    rangeEnd: query.data?.rangeEnd ?? range?.end,
   };
 }

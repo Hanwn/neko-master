@@ -4,6 +4,7 @@ import type {
   IPStats,
   ProxyStats,
   RuleStats,
+  TrafficTrendSeries,
 } from '@neko-master/shared';
 import { loadClickHouseConfig } from './clickhouse.config.js';
 
@@ -342,9 +343,9 @@ ORDER BY time ASC
     start: string,
     end: string,
     tzOffsetMinutes = 0,
-  ): Promise<Array<{ time: string; upload: number; download: number }> | null> {
-    if (!sourceIP) return null;
-    const safeBucket = Math.max(1, Math.floor(bucketMinutes));
+  ): Promise<TrafficTrendSeries | null> {
+    const safeBucket = Math.max(1, Math.min(1440, Math.floor(bucketMinutes)));
+    if (!sourceIP) return { points: [], bucketMinutes: safeBucket };
     const safeOffset = Number.isFinite(tzOffsetMinutes)
       ? Math.max(-840, Math.min(840, Math.trunc(tzOffsetMinutes)))
       : 0;
@@ -354,27 +355,30 @@ ORDER BY time ASC
       ? `toDateTime(toInt64(floor((toInt64(toUnixTimestamp(minute)) + (${offsetSeconds})) / 86400) * 86400 - (${offsetSeconds})), 'UTC')`
       : safeBucket <= 1
         ? 'minute'
-        : `toStartOfInterval(minute, INTERVAL ${safeBucket} MINUTE)`;
+        : `toDateTime(toInt64(floor(toInt64(toUnixTimestamp(minute)) / ${safeBucket * 60}) * ${safeBucket * 60}), 'UTC')`;
 
     const rows = await this.query<Record<string, unknown>>(`
 SELECT
-  toString(${bucketExpr}) AS time,
+  toString(${bucketExpr}, 'UTC') AS time,
   toUInt64(SUM(upload)) AS upload,
   toUInt64(SUM(download)) AS download
 FROM ${this.config.database}.traffic_detail_buffer
 WHERE backend_id = ${backendId}
   AND source_ip = '${this.esc(sourceIP)}'
-  AND minute >= toDateTime('${this.toDateTime(start)}')
-  AND minute <= toDateTime('${this.toDateTime(end)}')
+  AND minute >= toDateTime('${this.toDateTime(start).slice(0, 16)}:00', 'UTC')
+  AND minute <= toDateTime('${this.toDateTime(end).slice(0, 16)}:00', 'UTC')
 GROUP BY time
 ORDER BY time ASC
 `);
     if (!rows) return null;
-    return (rows as Array<any>).map((row) => ({
-      time: String(row.time || '').replace(' ', 'T'),
-      upload: Number(row.upload || 0),
-      download: Number(row.download || 0),
-    }));
+    return {
+      points: rows.map((row) => ({
+        time: String(row.time || '').replace(' ', 'T'),
+        upload: Number(row.upload || 0),
+        download: Number(row.download || 0),
+      })),
+      bucketMinutes: safeBucket,
+    };
   }
 
   async getDomainStatsPaginated(

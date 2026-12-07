@@ -2,6 +2,7 @@
  * Stats Service - Business logic for statistics
  */
 
+import type { TrafficTrendSeries } from '@neko-master/shared';
 import type { StatsDatabase } from '../db/db.js';
 import type { RealtimeStore } from '../realtime/realtime.store.js';
 import type {
@@ -1558,16 +1559,9 @@ export class StatsService {
     minutes: number,
     bucketMinutes: number,
     tzOffsetMinutes: number,
-  ): TrafficTrendPoint[] {
-    if (!sourceIP) return [];
-    if (bucketMinutes >= 1440 && tzOffsetMinutes !== 0) {
-      // The legacy DB facade cache has no timezone dimension.
-      return this.db.repos.timeseries.getDeviceTrafficTrendAggregated(
-        backendId, sourceIP, minutes, bucketMinutes, timeRange.start, timeRange.end, tzOffsetMinutes,
-      );
-    }
+  ): TrafficTrendSeries {
     return this.db.getDeviceTrafficTrendAggregated(
-      backendId, sourceIP, minutes, bucketMinutes, timeRange.start, timeRange.end,
+      backendId, sourceIP, minutes, bucketMinutes, timeRange.start, timeRange.end, tzOffsetMinutes,
     );
   }
 
@@ -1578,8 +1572,7 @@ export class StatsService {
     minutes: number,
     bucketMinutes: number,
     tzOffsetMinutes = 0,
-  ): TrafficTrendPoint[] {
-    if (!sourceIP) return [];
+  ): TrafficTrendSeries {
     return this.getDeviceTrafficTrendAggregatedBase(
       backendId, sourceIP, timeRange, minutes, bucketMinutes, tzOffsetMinutes,
     );
@@ -1592,8 +1585,7 @@ export class StatsService {
     minutes: number,
     bucketMinutes: number,
     tzOffsetMinutes = 0,
-  ): Promise<TrafficTrendPoint[]> {
-    if (!sourceIP) return [];
+  ): Promise<TrafficTrendSeries> {
     const queryRange = this.resolveQueryRange(timeRange, Math.max(1, minutes));
     const shouldUseCH =
       !!queryRange &&

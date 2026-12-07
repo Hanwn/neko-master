@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { BarChart3, Link2, Smartphone } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { ApiError } from "@/lib/api-error";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   PieChart,
@@ -198,6 +199,8 @@ export function InteractiveDeviceStats({
   const {
     data: trendData,
     isLoading: trendLoading,
+    error: trendError,
+    refetch: refetchTrend,
     granularity: trendGranularity,
     bucketMinutes: trendBucketMinutes,
     rangeEnd: trendRangeEnd,
@@ -583,6 +586,10 @@ export function InteractiveDeviceStats({
           bucketMinutes={trendBucketMinutes}
           rangeEnd={trendRangeEnd}
           isLoading={trendLoading}
+          errorKind={trendError
+            ? trendError instanceof ApiError && trendError.status === 422 ? "precision" : "request"
+            : undefined}
+          onRetry={refetchTrend}
           emptyHint={emptyHint}
         />
       )}
